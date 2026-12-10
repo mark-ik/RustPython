@@ -25,6 +25,8 @@ freeze-stdlib = ["encodings"]
 jit = ["rustpython-jit"]
 threading = ["rustpython-common/threading", "dep:parking_lot_core"]
 gc = []
+# Per-VM instruction budget (merely fork): `VirtualMachine::set_fuel`.
+fuel = []
 compiler = ["parser", "codegen", "rustpython-compiler"]
 ast = ["ruff_python_ast", "ruff_text_size"]
 codegen = ["rustpython-codegen", "ast"]

@@ -1721,6 +1721,10 @@ impl InterpreterThreadRoots {
             import_bootstrap_complete: self.import_bootstrap_complete,
             startup_error: self.startup_error,
             recursion_depth: Cell::new(0),
+            #[cfg(feature = "fuel")]
+            fuel: Cell::new(u64::MAX),
+            #[cfg(feature = "fuel")]
+            fuel_exhausted: Cell::new(false),
             #[cfg(any(miri, target_env = "musl", target_arch = "wasm32"))]
             native_recursion_depth: Cell::new(0),
             c_stack_soft_limit: Cell::new(VirtualMachine::calculate_c_stack_soft_limit()),

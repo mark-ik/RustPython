@@ -3923,6 +3923,8 @@ impl ExecutingFrame<'_> {
             #[cold]
             #[inline(never)]
             fn eval_breaker_work(vm: &VirtualMachine) -> PyResult<()> {
+                #[cfg(feature = "fuel")]
+                vm.check_fuel()?;
                 vm.check_signals()?;
                 // Run a scheduled automatic collection here — a safepoint with
                 // no interpreter locks held — instead of synchronously inside

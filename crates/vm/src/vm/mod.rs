@@ -119,6 +119,12 @@ pub struct VirtualMachine {
     pub(crate) import_bootstrap_complete: bool,
     startup_error: Option<PyBaseExceptionRef>,
     recursion_depth: Cell<usize>,
+    /// Instructions left before the script is stopped; `u64::MAX` is no limit.
+    #[cfg(feature = "fuel")]
+    fuel: Cell<u64>,
+    /// Set when fuel ran out, until the next `set_fuel`.
+    #[cfg(feature = "fuel")]
+    fuel_exhausted: Cell<bool>,
     /// Depth of native recursion that pushes no Python frame, counted only
     /// where the stack pointer cannot measure every stack in use. Wasm has
     /// a separate engine call stack in addition to its linear-memory stack.
@@ -1424,6 +1430,10 @@ impl VirtualMachine {
             import_bootstrap_complete: false,
             startup_error: None,
             recursion_depth: Cell::new(0),
+            #[cfg(feature = "fuel")]
+            fuel: Cell::new(u64::MAX),
+            #[cfg(feature = "fuel")]
+            fuel_exhausted: Cell::new(false),
             #[cfg(any(miri, target_env = "musl", target_arch = "wasm32"))]
             native_recursion_depth: Cell::new(0),
             c_stack_soft_limit: Cell::new(Self::calculate_c_stack_soft_limit()),
@@ -3940,8 +3950,61 @@ impl VirtualMachine {
     /// even if another interpreter still has `stop_requested` threads, so the
     /// per-thread flag is checked first. Missing it lets a worker skip
     /// `check_signals` and never park, so `stop_the_world` waits forever.
+    /// Limit this thread's VM to `steps` more instructions, or lift the limit
+    /// with `None`. Clears [`Self::fuel_exhausted`].
+    #[cfg(feature = "fuel")]
+    pub fn set_fuel(&self, steps: Option<u64>) {
+        self.fuel.set(steps.map_or(u64::MAX, |s| s.min(u64::MAX - 1)));
+        self.fuel_exhausted.set(false);
+    }
+
+    /// Instructions left, or `None` when unlimited.
+    #[cfg(feature = "fuel")]
+    pub fn fuel(&self) -> Option<u64> {
+        let left = self.fuel.get();
+        (left != u64::MAX).then_some(left)
+    }
+
+    /// Whether the last limit ran out. A script cannot clear this: once out,
+    /// every instruction re-raises, `except` and `finally` bodies included.
+    #[cfg(feature = "fuel")]
+    pub fn fuel_exhausted(&self) -> bool {
+        self.fuel_exhausted.get()
+    }
+
+    /// One instruction's worth of fuel; true when there is none left.
+    #[cfg(feature = "fuel")]
+    #[inline(always)]
+    fn fuel_tick(&self) -> bool {
+        let left = self.fuel.get();
+        if left == 0 {
+            return true;
+        }
+        if left != u64::MAX {
+            self.fuel.set(left - 1);
+        }
+        false
+    }
+
+    /// Raise once fuel is gone. Called from the eval breaker's cold path.
+    #[cfg(feature = "fuel")]
+    pub(crate) fn check_fuel(&self) -> PyResult<()> {
+        if self.fuel.get() != 0 {
+            return Ok(());
+        }
+        self.fuel_exhausted.set(true);
+        Err(self.new_exception_msg(
+            self.ctx.exceptions.base_exception_type.to_owned(),
+            "out of fuel".into(),
+        ))
+    }
+
     #[inline]
     pub(crate) fn eval_breaker_tripped(&self) -> bool {
+        #[cfg(feature = "fuel")]
+        if self.fuel_tick() {
+            return true;
+        }
         if self.async_exception.is_pending() {
             return true;
         }
