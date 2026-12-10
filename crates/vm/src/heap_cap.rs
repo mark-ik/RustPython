@@ -33,6 +33,13 @@ thread_local! {
     static TRIPPED: Cell<bool> = const { Cell::new(false) };
 }
 
+#[inline(always)]
+fn mark_installed() {
+    if !INSTALLED.load(Ordering::Relaxed) {
+        INSTALLED.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The host's allocator, counted.
 pub struct CountingAlloc<A>(pub A);
 
@@ -57,15 +64,14 @@ fn count(delta: isize) {
 unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if !INSTALLED.load(Ordering::Relaxed) {
-            INSTALLED.store(true, Ordering::Relaxed);
-        }
+        mark_installed();
         count(layout.size() as isize);
         unsafe { self.0.alloc(layout) }
     }
 
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        mark_installed();
         count(layout.size() as isize);
         unsafe { self.0.alloc_zeroed(layout) }
     }
@@ -83,7 +89,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for CountingAlloc<A> {
     }
 }
 
-/// Whether a [`CountingAlloc`] is the global allocator in this process.
+/// Whether a [`CountingAlloc`] is the global allocator in this process:
+/// true once it has served an allocation, which every VM start does.
 pub fn installed() -> bool {
     INSTALLED.load(Ordering::Relaxed)
 }
