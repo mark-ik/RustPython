@@ -3999,10 +3999,44 @@ impl VirtualMachine {
         ))
     }
 
+    /// Allow this thread `bytes` more of heap, counted from now, or lift the
+    /// limit with `None`. Refused when no [`crate::heap_cap::CountingAlloc`]
+    /// is the global allocator, since nothing would be counted.
+    #[cfg(feature = "heap-cap")]
+    pub fn set_heap_limit(&self, bytes: Option<usize>) -> Result<(), &'static str> {
+        if bytes.is_some() && !crate::heap_cap::installed() {
+            return Err("heap_cap::CountingAlloc is not the global allocator");
+        }
+        crate::heap_cap::arm(bytes);
+        Ok(())
+    }
+
+    /// Whether the heap limit was passed. Like fuel, it stays passed until
+    /// the next `set_heap_limit`, and every instruction re-raises.
+    #[cfg(feature = "heap-cap")]
+    pub fn heap_exhausted(&self) -> bool {
+        crate::heap_cap::tripped()
+    }
+
+    #[cfg(feature = "heap-cap")]
+    pub(crate) fn check_heap(&self) -> PyResult<()> {
+        if !crate::heap_cap::tripped() {
+            return Ok(());
+        }
+        Err(self.new_exception_msg(
+            self.ctx.exceptions.memory_error.to_owned(),
+            "over the heap limit".into(),
+        ))
+    }
+
     #[inline]
     pub(crate) fn eval_breaker_tripped(&self) -> bool {
         #[cfg(feature = "fuel")]
         if self.fuel_tick() {
+            return true;
+        }
+        #[cfg(feature = "heap-cap")]
+        if crate::heap_cap::tripped() {
             return true;
         }
         if self.async_exception.is_pending() {

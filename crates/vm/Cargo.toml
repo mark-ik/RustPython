@@ -27,6 +27,8 @@ threading = ["rustpython-common/threading", "dep:parking_lot_core"]
 gc = []
 # Per-VM instruction budget (merely fork): `VirtualMachine::set_fuel`.
 fuel = []
+# Per-thread heap budget (merely fork): `heap_cap::CountingAlloc`, `VirtualMachine::set_heap_limit`.
+heap-cap = []
 compiler = ["parser", "codegen", "rustpython-compiler"]
 ast = ["ruff_python_ast", "ruff_text_size"]
 codegen = ["rustpython-codegen", "ast"]

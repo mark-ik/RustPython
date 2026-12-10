@@ -48,6 +48,8 @@ pub use rustpython_derive::*;
 pub(crate) mod macros;
 
 mod anystr;
+#[cfg(feature = "heap-cap")]
+pub mod heap_cap;
 pub mod buffer;
 pub mod builtins;
 pub mod byte;
